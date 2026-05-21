@@ -1,0 +1,15 @@
+﻿[Unit]
+Description=WeChat Backend Service
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/var/www/wechat
+Environment="PATH=/var/www/wechat/venv/bin"
+ExecStart=/var/www/wechat/venv/bin/python /var/www/wechat/main.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

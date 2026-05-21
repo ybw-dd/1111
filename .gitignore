@@ -1,0 +1,16 @@
+﻿wechat-frontend/node_modules/
+wechat-frontend/dist/
+wechat-frontend/.vite/
+wechat-frontend/.env.local
+wechat-frontend/.env.*.local
+wechat-backend/__pycache__/
+wechat-backend/*.pyc
+wechat-backend/venv/
+wechat-backend/.venv/
+wechat-backend/wechat.db
+wechat-backend/uploads/
+wechat-backend/.env
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,24 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python main.py)",
+      "Bash(pip install *)",
+      "Bash(pip --version)",
+      "Bash(python -m pip install fastapi)",
+      "Bash(echo \"EXIT: $?\")",
+      "Bash(python -m pip install uvicorn websockets python-multipart)",
+      "Bash(timeout 3)",
+      "Bash(npm run *)",
+      "Bash(netstat -ano)",
+      "Bash(kill -9 243728 537652 429864 320708)",
+      "Bash(awk '{print $5}')",
+      "Bash(xargs -I {} taskkill //F //PID {})",
+      "Bash(npm install *)",
+      "Bash(mkdir -p \"c:\\\\Users\\\\10630\\\\Desktop\\\\微聊\\\\wechat-frontend\\\\src\\\\components\")"
+    ],
+    "additionalDirectories": [
+      "C:\\Users\\10630\\AppData\\Local\\Temp",
+      "c:\\Users\\10630\\Desktop\\微聊\\wechat-frontend\\src\\components"
+    ]
+  }
+}
