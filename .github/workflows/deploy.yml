@@ -1,0 +1,74 @@
+﻿name: CI/CD Deployment
+on:
+  push:
+    branches: [ main, master ]
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+      
+      - name: Setup Node.js
+        uses: actions/setup-node@v3
+        with:
+          node-version: '18'
+          cache: 'npm'
+          cache-dependency-path: 'wechat-frontend/package-lock.json'
+      
+      - name: Install frontend dependencies
+        run: |
+          cd wechat-frontend
+          npm ci
+      
+      - name: Build frontend
+        run: |
+          cd wechat-frontend
+          npm run build
+      
+      - name: Setup Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.10'
+      
+      - name: Prepare deployment package
+        run: |
+          mkdir -p deploy
+          cp -r wechat-backend/* deploy/
+          cp -r wechat-frontend/dist deploy/frontend-dist
+          cp wechat.service deploy/
+          echo '#!/bin/bash' > deploy/start.sh
+          echo 'cd /var/www/wechat' >> deploy/start.sh
+          echo 'python3 -m venv venv' >> deploy/start.sh
+          echo 'source venv/bin/activate' >> deploy/start.sh
+          echo 'pip install -r requirements.txt' >> deploy/start.sh
+          echo 'python main.py' >> deploy/start.sh
+          chmod +x deploy/start.sh
+      
+      - name: Deploy to server via SSH
+        uses: easingthemes/ssh-deploy@v4
+        with:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          ARGS: "-rlgoDzvc --delete"
+          SOURCE: "deploy/"
+          REMOTE_HOST: ${{ secrets.REMOTE_HOST }}
+          REMOTE_USER: ${{ secrets.REMOTE_USER }}
+          TARGET: ${{ secrets.REMOTE_TARGET }}
+          EXCLUDE: "/node_modules/, /__pycache__/, .git"
+      
+      - name: Restart service on server
+        uses: appleboy/ssh-action@v1.0.0
+        with:
+          host: ${{ secrets.REMOTE_HOST }}
+          username: ${{ secrets.REMOTE_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script: |
+            cd /var/www/wechat
+            sudo systemctl stop wechat || true
+            python3 -m venv venv
+            source venv/bin/activate
+            pip install -r requirements.txt
+            sudo cp wechat.service /etc/systemd/system/
+            sudo systemctl daemon-reload
+            sudo systemctl restart wechat
+            sudo systemctl enable wechat
