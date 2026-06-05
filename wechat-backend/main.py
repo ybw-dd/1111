@@ -62,7 +62,10 @@ def validate_username(username: str) -> bool:
 
 # ---------------- AI助手配置 ----------------
 # DeepSeek AI接口配置
-AI_API_KEY = "sk-1e08ad7b452448bca56d6c590ed14820"  # 用户提供的API密钥
+AI_API_KEY = os.getenv("DEEPSEEK_API_KEY", "")
+# 数据库路径，通过环境变量 DB_PATH 指定持久化位置
+DB_PATH = os.getenv("DB_PATH", "wechat.db")
+  # 用户提供的API密钥
 AI_API_URL = "https://api.deepseek.com/v1/chat/completions"
 AI_MODEL = "deepseek-chat"
 
@@ -232,7 +235,7 @@ async def log_requests(request: Request, call_next):
 
 # ---------------- 数据库初始化 ----------------
 def init_db():
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     # 用户表
     c.execute('''CREATE TABLE IF NOT EXISTS users
@@ -375,7 +378,7 @@ def hash_password(password: str) -> str:
 
 # ---------------- 数据库工具函数 ----------------
 def get_or_create_user(username: str, password: str = None, avatar: str = None) -> int:
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     try:
         c.execute("SELECT id FROM users WHERE username = ?", (username,))
@@ -404,7 +407,7 @@ def authenticate_user(username: str, password: str) -> int:
     if not password:
         raise HTTPException(status_code=400, detail="请输入密码")
 
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     try:
         c.execute("SELECT id, password FROM users WHERE username = ?", (username,))
@@ -424,7 +427,7 @@ def authenticate_user(username: str, password: str) -> int:
         conn.close()
 
 def get_all_existing_users(current_user_id: int) -> List[int]:
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     c.execute("SELECT id FROM users WHERE id != ?", (current_user_id,))
     user_ids = [row[0] for row in c.fetchall()]
@@ -432,7 +435,7 @@ def get_all_existing_users(current_user_id: int) -> List[int]:
     return user_ids
 
 def create_conversation_between(user1_id: int, user2_id: int) -> int:
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     c.execute('''SELECT uc1.conv_id FROM user_conversation uc1
                  JOIN user_conversation uc2 ON uc1.conv_id = uc2.conv_id
@@ -452,7 +455,7 @@ def create_conversation_between(user1_id: int, user2_id: int) -> int:
     return conv_id
 
 def get_user_conversations(user_id: int) -> List[Dict]:
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     # 查询用户的所有会话
     c.execute('''
@@ -520,7 +523,7 @@ def get_user_conversations(user_id: int) -> List[Dict]:
 # transcript 字段存储前端识别的文字，避免重复识别
 # ============================================
 def save_message(conv_id: int, sender_id: int, content: str, msg_type: str = 'text', audio_format: str = '', duration: int = 0, transcript: str = '') -> int:
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     
     # 检查会话是否存在
@@ -552,7 +555,7 @@ def save_message(conv_id: int, sender_id: int, content: str, msg_type: str = 'te
     return message_id
 
 def get_conversation_messages(conv_id: int, user_id: int = None) -> List[Dict]:
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     c.execute('''SELECT m.id, m.sender_id, m.content, m.type, m.recalled, m.audio_format, m.duration, m.transcript, u.username, u.avatar FROM messages m
                  LEFT JOIN users u ON m.sender_id = u.id
@@ -574,7 +577,7 @@ def get_conversation_messages(conv_id: int, user_id: int = None) -> List[Dict]:
     return messages
 
 def get_conv_other_user(conv_id: int, current_user_id: int) -> Optional[int]:
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     c.execute('''SELECT user_id FROM user_conversation
                  WHERE conv_id = ? AND user_id != ?''', (conv_id, current_user_id))
@@ -604,7 +607,7 @@ async def login(username: str = Form(...), password: str = Form(...)):
         user_id = authenticate_user(username, password)
         
         # 获取用户头像信息
-        conn = sqlite3.connect("wechat.db")
+        conn = sqlite3.connect(DB_PATH)
         c = conn.cursor()
         c.execute("SELECT nickname, avatar FROM users WHERE id = ?", (user_id,))
         profile = c.fetchone()
@@ -667,7 +670,7 @@ async def register(username: str = Form(...), password: str = Form(...), avatar:
 async def create_group(name: str = Form(...), user_ids: str = Form(...)):
     import json
     user_ids_list = json.loads(user_ids)
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     # 创建群组会话
     c.execute("INSERT INTO conversations (name, is_group) VALUES (?, ?)", (name, 1))
@@ -682,7 +685,7 @@ async def create_group(name: str = Form(...), user_ids: str = Form(...)):
 # 获取群成员列表 API
 @app.get("/group/members/{conv_id}")
 async def get_group_members(conv_id: int = Path(..., gt=0)):
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     # 验证是否是群组会话
     c.execute("SELECT is_group FROM conversations WHERE id = ?", (conv_id,))
@@ -703,7 +706,7 @@ async def get_group_members(conv_id: int = Path(..., gt=0)):
 # 添加群成员 API
 @app.post("/group/add-member")
 async def add_group_member(conv_id: int = Form(...), user_id: int = Form(...)):
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     # 验证是否是群组会话
     c.execute("SELECT is_group FROM conversations WHERE id = ?", (conv_id,))
@@ -725,7 +728,7 @@ async def add_group_member(conv_id: int = Form(...), user_id: int = Form(...)):
 # 移除群成员 API
 @app.post("/group/remove-member")
 async def remove_group_member(conv_id: int = Form(...), user_id: int = Form(...)):
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     # 验证是否是群组会话
     c.execute("SELECT is_group FROM conversations WHERE id = ?", (conv_id,))
@@ -748,7 +751,7 @@ async def remove_group_member(conv_id: int = Form(...), user_id: int = Form(...)
 # 修改群公告 API
 @app.post("/group/announcement")
 async def update_group_announcement(conv_id: int = Form(...), announcement: str = Form(...)):
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     # 验证是否是群组会话
     c.execute("SELECT is_group FROM conversations WHERE id = ?", (conv_id,))
@@ -765,7 +768,7 @@ async def update_group_announcement(conv_id: int = Form(...), announcement: str 
 # 修改群名称 API
 @app.post("/group/name")
 async def update_group_name(conv_id: int = Form(...), name: str = Form(...)):
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     # 验证是否是群组会话
     c.execute("SELECT is_group FROM conversations WHERE id = ?", (conv_id,))
@@ -782,7 +785,7 @@ async def update_group_name(conv_id: int = Form(...), name: str = Form(...)):
 # 好友系统 API
 @app.post("/friends/request")
 async def send_friend_request(sender_id: int = Form(...), receiver_id: int = Form(...)):
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     # 检查是否已经是好友或已发送请求
     c.execute('''SELECT * FROM friends WHERE 
@@ -800,7 +803,7 @@ async def send_friend_request(sender_id: int = Form(...), receiver_id: int = For
 
 @app.post("/friends/accept")
 async def accept_friend_request(sender_id: int = Form(...), receiver_id: int = Form(...)):
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     # 更新好友状态为已接受
     c.execute('''UPDATE friends SET status = ? WHERE user_id1 = ? AND user_id2 = ?''', 
@@ -825,7 +828,7 @@ async def accept_friend_request(sender_id: int = Form(...), receiver_id: int = F
 
 @app.post("/friends/reject")
 async def reject_friend_request(sender_id: int = Form(...), receiver_id: int = Form(...)):
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     # 删除好友请求
     c.execute('''DELETE FROM friends WHERE user_id1 = ? AND user_id2 = ? AND status = ?''', 
@@ -836,7 +839,7 @@ async def reject_friend_request(sender_id: int = Form(...), receiver_id: int = F
 
 @app.post("/friends/delete")
 async def delete_friend(friend_id: int = Form(...), user_id: int = Form(...)):
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     # 删除好友关系
     c.execute('''DELETE FROM friends WHERE 
@@ -849,7 +852,7 @@ async def delete_friend(friend_id: int = Form(...), user_id: int = Form(...)):
 # 更新用户在线状态 API
 @app.post("/user/online-status")
 async def update_online_status(user_id: int = Form(...), status: str = Form(...)):
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     c.execute('''UPDATE users SET online_status = ? WHERE id = ?''', (status, user_id))
     conn.commit()
@@ -859,7 +862,7 @@ async def update_online_status(user_id: int = Form(...), status: str = Form(...)
 # 添加/修改好友备注 API
 @app.post("/friend/remark")
 async def update_friend_remark(user_id: int = Form(...), friend_id: int = Form(...), remark: str = Form(...)):
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     # 更新好友备注
     c.execute('''UPDATE friends SET remark = ? WHERE user_id1 = ? AND user_id2 = ?''', (remark, user_id, friend_id))
@@ -870,7 +873,7 @@ async def update_friend_remark(user_id: int = Form(...), friend_id: int = Form(.
 # 创建好友分组 API
 @app.post("/friend-group/create")
 async def create_friend_group(user_id: int = Form(...), name: str = Form(...)):
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     c.execute('''INSERT INTO friend_groups (user_id, name) VALUES (?, ?)''', (user_id, name))
     group_id = c.lastrowid
@@ -881,7 +884,7 @@ async def create_friend_group(user_id: int = Form(...), name: str = Form(...)):
 # 删除好友分组 API
 @app.post("/friend-group/delete")
 async def delete_friend_group(group_id: int = Form(...), user_id: int = Form(...)):
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     # 验证分组是否属于该用户
     c.execute('''SELECT * FROM friend_groups WHERE id = ? AND user_id = ?''', (group_id, user_id))
@@ -899,7 +902,7 @@ async def delete_friend_group(group_id: int = Form(...), user_id: int = Form(...
 # 修改好友分组 API
 @app.post("/friend-group/update")
 async def update_friend_group(group_id: int = Form(...), user_id: int = Form(...), name: str = Form(...)):
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     # 验证分组是否属于该用户
     c.execute('''SELECT * FROM friend_groups WHERE id = ? AND user_id = ?''', (group_id, user_id))
@@ -915,7 +918,7 @@ async def update_friend_group(group_id: int = Form(...), user_id: int = Form(...
 # 将好友添加到分组 API
 @app.post("/friend-group/add-friend")
 async def add_friend_to_group(group_id: int = Form(...), friend_id: int = Form(...)):
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     c.execute('''INSERT OR IGNORE INTO user_friend_group (group_id, friend_id) VALUES (?, ?)''', (group_id, friend_id))
     conn.commit()
@@ -925,7 +928,7 @@ async def add_friend_to_group(group_id: int = Form(...), friend_id: int = Form(.
 # 从分组中移除好友 API
 @app.post("/friend-group/remove-friend")
 async def remove_friend_from_group(group_id: int = Form(...), friend_id: int = Form(...)):
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     c.execute('''DELETE FROM user_friend_group WHERE group_id = ? AND friend_id = ?''', (group_id, friend_id))
     conn.commit()
@@ -935,7 +938,7 @@ async def remove_friend_from_group(group_id: int = Form(...), friend_id: int = F
 # 获取用户的好友分组 API
 @app.get("/friend-groups/{user_id}")
 async def get_friend_groups(user_id: int = Path(..., gt=0)):
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     c.execute('''SELECT id, name FROM friend_groups WHERE user_id = ?''', (user_id,))
     groups = []
@@ -950,7 +953,7 @@ async def get_friend_groups(user_id: int = Path(..., gt=0)):
 
 @app.get("/friends/{user_id}")
 async def get_friends(user_id: int):
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     # 获取已接受的好友
     c.execute('''SELECT u.id, u.username, u.avatar FROM users u
@@ -974,7 +977,7 @@ async def get_friends(user_id: int):
 
 @app.get("/friends/requests/{user_id}")
 async def get_friend_requests(user_id: int):
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     # 获取待处理的好友请求
     c.execute('''SELECT u.id, u.username FROM users u
@@ -990,7 +993,7 @@ async def get_friend_requests(user_id: int):
 # 个人资料管理 API
 @app.get("/profile/{user_id}")
 async def get_user_profile(user_id: int):
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     c.execute('''SELECT id, username, nickname, avatar, bio FROM users WHERE id = ?''', (user_id,))
     user = c.fetchone()
@@ -1011,7 +1014,7 @@ async def get_user_profile(user_id: int):
 
 @app.get("/users")
 async def get_users():
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     c.execute('''SELECT id, username, avatar FROM users''')
     users = []
@@ -1031,7 +1034,7 @@ async def get_users():
 
 @app.get("/users/search")
 async def search_users(keyword: str):
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     c.execute('''SELECT id, username FROM users WHERE username LIKE ?''', ('%' + keyword + '%',))
     users = []
@@ -1042,7 +1045,7 @@ async def search_users(keyword: str):
 
 @app.post("/profile/update")
 async def update_user_profile(user_id: int = Form(...), nickname: str = Form(None), avatar: str = Form(None), bio: str = Form(None)):
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     # 构建更新语句
     update_fields = []
@@ -1067,7 +1070,7 @@ async def update_user_profile(user_id: int = Form(...), nickname: str = Form(Non
 # 密码重置 API
 @app.post("/password/reset")
 async def reset_password_request(username: str = Form(...)):
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     c.execute("SELECT id FROM users WHERE username = ?", (username,))
     user = c.fetchone()
@@ -1081,7 +1084,7 @@ async def reset_password_request(username: str = Form(...)):
 
 @app.post("/password/reset/confirm")
 async def reset_password_confirm(username: str = Form(...), new_password: str = Form(...)):
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     c.execute("SELECT id FROM users WHERE username = ?", (username,))
     user = c.fetchone()
@@ -1097,7 +1100,7 @@ async def reset_password_confirm(username: str = Form(...), new_password: str = 
 # 消息撤回 API
 @app.post("/message/recall")
 async def recall_message(message_id: int = Form(...), user_id: int = Form(...)):
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     # 验证消息是否存在且发送者是当前用户，同时获取时间戳
     c.execute('''SELECT sender_id, conv_id FROM messages WHERE id = ?''', (message_id,))
@@ -1125,7 +1128,7 @@ async def recall_message(message_id: int = Form(...), user_id: int = Form(...)):
     
     # 获取会话中的所有用户
     try:
-        conn = sqlite3.connect("wechat.db")
+        conn = sqlite3.connect(DB_PATH)
         c = conn.cursor()
         c.execute('''SELECT user_id FROM user_conversation WHERE conv_id = ?''', (conv_id,))
         conv_users = c.fetchall()
@@ -1147,7 +1150,7 @@ async def recall_message(message_id: int = Form(...), user_id: int = Form(...)):
 # 消息搜索 API
 @app.get("/messages/search")
 async def search_messages(user_id: int, keyword: str, conv_id: int = None):
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     # 获取用户的所有会话
     c.execute('''SELECT conv_id FROM user_conversation WHERE user_id = ?''', (user_id,))
@@ -1189,7 +1192,7 @@ async def search_messages(user_id: int, keyword: str, conv_id: int = None):
 # 消息转发 API
 @app.post("/message/forward")
 async def forward_message(message_id: int = Form(...), user_id: int = Form(...), conv_id: int = Form(...)):
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     # 验证消息是否存在
     c.execute('''SELECT content, type, audio_format, duration, transcript FROM messages WHERE id = ?''', (message_id,))
@@ -1213,7 +1216,7 @@ async def forward_message(message_id: int = Form(...), user_id: int = Form(...),
 async def delete_messages(message_ids: str = Form(...), user_id: int = Form(...)):
     import json
     message_ids_list = json.loads(message_ids)
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     # 验证消息是否存在且用户有权限删除
     for message_id in message_ids_list:
@@ -1232,7 +1235,7 @@ async def delete_messages(message_ids: str = Form(...), user_id: int = Form(...)
 # 创建私聊会话 API
 @app.post("/conversations/private")
 async def create_private_conversation(user_id: int = Form(...), friend_id: int = Form(...)):
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     
     # 获取好友用户名
@@ -1272,7 +1275,7 @@ async def get_conversations(user_id: int = Path(..., gt=0)):
 # 删除会话 API
 @app.post("/conversations/delete")
 async def delete_conversation(conv_id: int = Form(...), user_id: int = Form(...)):
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     
     print(f"接收到删除会话请求，会话ID：{conv_id}，用户ID：{user_id}")
@@ -1322,7 +1325,7 @@ async def get_messages(conv_id: int = Path(..., gt=0), user_id: int = None):
 
 @app.post("/messages/read")
 async def mark_messages_read(conv_id: int = Form(...), user_id: int = Form(...)):
-    conn = sqlite3.connect("wechat.db")
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     # 获取该会话中所有未读消息的ID
     c.execute('''SELECT m.id FROM messages m
@@ -1362,7 +1365,7 @@ async def voice_to_text(request: VoiceToTextRequest):
     def persist_transcript(text: str):
         if not request.message_id or not text:
             return
-        conn = sqlite3.connect("wechat.db")
+        conn = sqlite3.connect(DB_PATH)
         c = conn.cursor()
         c.execute("UPDATE messages SET transcript = ? WHERE id = ?", (text[:2000], request.message_id))
         conn.commit()
@@ -1428,7 +1431,7 @@ async def voice_to_text(request: VoiceToTextRequest):
         # 优先级2：检查数据库是否已有保存
         # ============================================
         if request.message_id:
-            conn = sqlite3.connect("wechat.db")
+            conn = sqlite3.connect(DB_PATH)
             c = conn.cursor()
             c.execute("SELECT transcript FROM messages WHERE id = ?", (request.message_id,))
             row = c.fetchone()
@@ -1566,7 +1569,7 @@ async def websocket_endpoint(websocket: WebSocket, user_id: int):
                 # 检查是否是群组会话
                 is_group = False
                 try:
-                    conn = sqlite3.connect("wechat.db")
+                    conn = sqlite3.connect(DB_PATH)
                     c = conn.cursor()
                     c.execute("SELECT is_group FROM conversations WHERE id = ?", (conv_id,))
                     result = c.fetchone()
@@ -1580,7 +1583,7 @@ async def websocket_endpoint(websocket: WebSocket, user_id: int):
                 # 【讲解】群组通话需要转发给所有成员，私聊只转发给一个人
                 if is_group:
                     # 群组通话：转发给群组中的所有其他用户
-                    conn = sqlite3.connect("wechat.db")
+                    conn = sqlite3.connect(DB_PATH)
                     c = conn.cursor()
                     c.execute('''SELECT user_id FROM user_conversation
                                  WHERE conv_id = ? AND user_id != ?''', (conv_id, user_id))
@@ -1671,7 +1674,7 @@ async def websocket_endpoint(websocket: WebSocket, user_id: int):
                 print(f"会话 {conv_id} 不存在，尝试重新创建私聊会话")
                 # 尝试重新创建私聊会话
                 try:
-                    conn = sqlite3.connect("wechat.db")
+                    conn = sqlite3.connect(DB_PATH)
                     c = conn.cursor()
                     # 从历史消息中获取对方用户ID
                     c.execute('''SELECT DISTINCT sender_id FROM messages 
@@ -1708,7 +1711,7 @@ async def websocket_endpoint(websocket: WebSocket, user_id: int):
             # 检查是否是群组会话
             is_group = False
             try:
-                conn = sqlite3.connect("wechat.db")
+                conn = sqlite3.connect(DB_PATH)
                 c = conn.cursor()
                 c.execute("SELECT is_group FROM conversations WHERE id = ?", (conv_id,))
                 result = c.fetchone()
@@ -1744,7 +1747,7 @@ async def websocket_endpoint(websocket: WebSocket, user_id: int):
             
             if is_group:
                 # 群组消息：发送给群组中的所有其他用户
-                conn = sqlite3.connect("wechat.db")
+                conn = sqlite3.connect(DB_PATH)
                 c = conn.cursor()
                 c.execute('''SELECT user_id FROM user_conversation
                              WHERE conv_id = ? AND user_id != ?''', (conv_id, user_id))
@@ -1824,7 +1827,7 @@ async def websocket_endpoint(websocket: WebSocket, user_id: int):
 @app.post("/messages/{message_id}/read")
 async def mark_message_as_read(message_id: int, user_id: int = Form(...)):
     try:
-        conn = sqlite3.connect("wechat.db")
+        conn = sqlite3.connect(DB_PATH)
         c = conn.cursor()
         
         # 检查消息是否存在
@@ -1852,7 +1855,7 @@ async def mark_message_as_read(message_id: int, user_id: int = Form(...)):
 @app.post("/conversations/{conv_id}/read_all")
 async def mark_all_messages_as_read(conv_id: int, user_id: int = Form(...)):
     try:
-        conn = sqlite3.connect("wechat.db")
+        conn = sqlite3.connect(DB_PATH)
         c = conn.cursor()
         
         # 获取该会话中所有未读消息
@@ -1881,7 +1884,7 @@ async def mark_all_messages_as_read(conv_id: int, user_id: int = Form(...)):
 @app.get("/conversations/{conv_id}/unread_count")
 async def get_unread_count(conv_id: int, user_id: int):
     try:
-        conn = sqlite3.connect("wechat.db")
+        conn = sqlite3.connect(DB_PATH)
         c = conn.cursor()
         
         # 统计未读消息数量

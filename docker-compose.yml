@@ -8,6 +8,12 @@ services:
     container_name: wechat-backend
     ports:
       - "18002:8002"
+    environment:
+      - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY}
+      - DB_PATH=/app/data/wechat.db
+    volumes:
+      - backend_data:/app/data
+      - backend_uploads:/app/uploads
     restart: unless-stopped
 
   frontend:
@@ -15,11 +21,15 @@ services:
       context: .
       dockerfile: Dockerfile.frontend
       args:
-        VITE_API_URL: http://123.57.146.197:18002
-        VITE_WS_URL: ws://123.57.146.197:18002/ws
+        VITE_API_URL: http://123.57.214.85:18002
+        VITE_WS_URL: ws://123.57.214.85:18002/ws
     container_name: wechat-frontend
     ports:
       - "15173:5173"
     depends_on:
       - backend
     restart: unless-stopped
+
+volumes:
+  backend_data:
+  backend_uploads:
