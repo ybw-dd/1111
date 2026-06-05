@@ -9,28 +9,20 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Copy files to server via SCP
-        uses: easingthemes/ssh-deploy@v4
-        with:
-          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-          ARGS: "-rlgoDzvc --delete --exclude=wechat-frontend/node_modules/ --exclude=wechat-backend/__pycache__/ --exclude=wechat-backend/.pip-cache/ --exclude=wechat-backend/.whisper-cache/ --exclude=wechat-backend/vendor/ --exclude=wechat-backend/.bin/ --exclude=wechat-backend/.idea/ --exclude=.git/ --exclude=.github/ --exclude=*.md --exclude=*.pptx --exclude=*.docx --exclude=*.png --exclude=.claude/"
-          SOURCE: "./"
-          REMOTE_HOST: ${{ secrets.SSH_HOST }}
-          REMOTE_USER: ${{ secrets.SSH_USER }}
-          TARGET: "/root/weiliao"
-
-      - name: Docker compose up on server
+      - name: Deploy to server
         uses: appleboy/ssh-action@v1
         with:
           host: ${{ secrets.SSH_HOST }}
           username: ${{ secrets.SSH_USER }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           script: |
+            if [ -d /root/weiliao/.git ]; then
+              cd /root/weiliao && git pull origin main
+            else
+              git clone https://github.com/ybw-dd/weiliao.git /root/weiliao
+            fi
+            echo "DEEPSEEK_API_KEY=${{ secrets.DEEPSEEK_API_KEY }}" > /root/weiliao/.env
             cd /root/weiliao
-            echo "DEEPSEEK_API_KEY=${{ secrets.DEEPSEEK_API_KEY }}" > .env
             docker compose down --remove-orphans || true
             docker compose up -d --build
             docker compose ps
