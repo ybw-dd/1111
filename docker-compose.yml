@@ -1,0 +1,25 @@
+version: "3.8"
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    container_name: wechat-backend
+    ports:
+      - "18002:8002"
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+      args:
+        VITE_API_URL: http://123.57.146.197:18002
+        VITE_WS_URL: ws://123.57.146.197:18002/ws
+    container_name: wechat-frontend
+    ports:
+      - "15173:5173"
+    depends_on:
+      - backend
+    restart: unless-stopped

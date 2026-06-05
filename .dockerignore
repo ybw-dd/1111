@@ -1,0 +1,38 @@
+# 前端
+wechat-frontend/node_modules/
+wechat-frontend/dist/
+wechat-frontend/.vite/
+wechat-frontend/.env.local
+wechat-frontend/.env.*.local
+
+# 后端
+wechat-backend/__pycache__/
+wechat-backend/*.pyc
+wechat-backend/wechat.db
+wechat-backend/wechat.log
+wechat-backend/uploads/
+wechat-backend/.whisper-cache/
+wechat-backend/.pip-cache/
+wechat-backend/vendor/
+wechat-backend/.bin/
+wechat-backend/.idea/
+
+# Git
+.git/
+.gitignore
+
+# 文档与答辩材料
+*.md
+*.pptx
+*.docx
+*.png
+微聊答辩*/
+答辩速查*
+项目功能总结*
+项目讲解脚本*
+IMPROVEMENTS.md
+
+# 其他
+.claude/
+.DS_Store
+Thumbs.db
