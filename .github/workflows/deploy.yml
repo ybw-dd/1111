@@ -16,26 +16,11 @@ jobs:
         uses: easingthemes/ssh-deploy@v4
         with:
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-          ARGS: "-rlgoDzvc --delete"
+          ARGS: "-rlgoDzvc --delete --exclude=wechat-frontend/node_modules/ --exclude=wechat-backend/__pycache__/ --exclude=wechat-backend/.pip-cache/ --exclude=wechat-backend/.whisper-cache/ --exclude=wechat-backend/vendor/ --exclude=wechat-backend/.bin/ --exclude=wechat-backend/.idea/ --exclude=.git/ --exclude=.github/ --exclude=*.md --exclude=*.pptx --exclude=*.docx --exclude=*.png --exclude=.claude/"
           SOURCE: "./"
           REMOTE_HOST: ${{ secrets.SSH_HOST }}
           REMOTE_USER: ${{ secrets.SSH_USER }}
           TARGET: "/root/weiliao"
-          EXCLUDE: |
-            wechat-frontend/node_modules/,
-            wechat-backend/__pycache__/,
-            wechat-backend/.pip-cache/,
-            wechat-backend/.whisper-cache/,
-            wechat-backend/vendor/,
-            wechat-backend/.bin/,
-            wechat-backend/.idea/,
-            .git/,
-            .github/,
-            *.md,
-            *.pptx,
-            *.docx,
-            *.png,
-            .claude/
 
       - name: Docker compose up on server
         uses: appleboy/ssh-action@v1
