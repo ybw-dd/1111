@@ -1,28 +1,27 @@
-name: Deploy to Aliyun ECS
+name: Deploy to Server
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Deploy to server
-        uses: appleboy/ssh-action@v1
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup SSH
+        uses: webfactory/ssh-agent@v0.9.0
         with:
-          host: ${{ secrets.SSH_HOST }}
-          username: ${{ secrets.SSH_USER }}
-          key: ${{ secrets.SSH_PRIVATE_KEY }}
-          script: |
-            if [ -d /root/weiliao/.git ]; then
-              cd /root/weiliao && git pull origin main
-            else
-              git clone https://github.com/ybw-dd/weiliao.git /root/weiliao
-            fi
-            echo "DEEPSEEK_API_KEY=${{ secrets.DEEPSEEK_API_KEY }}" > /root/weiliao/.env
-            cd /root/weiliao
-            docker compose down --remove-orphans || true
+          ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+      - name: Deploy to server
+        run: |
+          ssh -o StrictHostKeyChecking=no ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} << 'EOF'
+            cd /opt/weiliao || git clone https://github.com/ybw-dd/weiliao.git /opt/weiliao && cd /opt/weiliao
+            git pull origin main
             docker compose up -d --build
-            docker compose ps
+          EOF
