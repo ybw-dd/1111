@@ -1,22 +1,22 @@
-FROM python:3.11-slim
+FROM docker.m.daocloud.io/library/python:3.11-slim
 
-# 安装系统依赖
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
-# 安装 Python 依赖
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
 
-# 复制后端代码
-COPY *.py .
-COPY *.json . 2>/dev/null; exit 0
+COPY main.py .
 
-# 环境变量
-ENV DEEPSEEK_API_KEY=sk-f3f470a619714e5bb4e1b8c39b5ed767
+RUN mkdir -p /app/data /app/.whisper-cache
+
+ENV DB_PATH=/app/data/wechat.db
+ENV WHISPER_MODEL=tiny
+ENV WHISPER_CACHE=/app/.whisper-cache
 
 EXPOSE 8002
 
-CMD ["python", "main.py"]
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8002"]

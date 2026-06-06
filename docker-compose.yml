@@ -1,26 +1,30 @@
-version: "3.8"
-
 services:
   backend:
-    build:
-      context: ./wechat-backend
-      dockerfile: Dockerfile
+    build: ./wechat-backend
+    container_name: wechat-backend
+    restart: always
     volumes:
-      - wechat-data:/app/data
-    restart: unless-stopped
+      - wechat_data:/app/data
+      - whisper_cache:/app/.whisper-cache
+    environment:
+      - DB_PATH=/app/data/wechat.db
+      - WHISPER_MODEL=tiny
+    ports:
+      - "8002:8002"
 
   frontend:
     build:
       context: ./wechat-frontend
-      dockerfile: Dockerfile
       args:
-        VITE_API_URL: http://123.57.214.85:18002/api
-        VITE_WS_URL: ws://123.57.214.85:18002/ws
+        VITE_API_URL: http://39.97.242.10:8002
+        VITE_WS_URL: ws://39.97.242.10:8002/ws
+    container_name: wechat-frontend
+    restart: always
     ports:
-      - "18002:80"
+      - "80:80"
     depends_on:
       - backend
-    restart: unless-stopped
 
 volumes:
-  wechat-data:
+  wechat_data:
+  whisper_cache:
