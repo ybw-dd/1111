@@ -16,8 +16,8 @@ services:
     build:
       context: ./wechat-frontend
       args:
-        VITE_API_URL: http://39.97.242.10:8002
-        VITE_WS_URL: ws://39.97.242.10:8002/ws
+        VITE_API_URL: http://localhost:8002
+        VITE_WS_URL: ws://localhost:8002/ws
     container_name: wechat-frontend
     restart: always
     ports:

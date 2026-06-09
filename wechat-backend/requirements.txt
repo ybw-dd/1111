@@ -6,3 +6,4 @@ python-multipart==0.0.9
 SpeechRecognition==3.10.4
 openai-whisper==20250625
 ffmpeg-python==0.2.0
+PyJWT==2.9.0

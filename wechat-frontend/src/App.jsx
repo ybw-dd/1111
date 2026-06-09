@@ -1,9 +1,10 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { Button, Input, List, Toast, Popup, Modal, Badge, Space } from 'antd-mobile'
+import { Virtuoso } from 'react-virtuoso'
 import axios from 'axios'
 import './App.css'
 
-const API = typeof window !== 'undefined' && import.meta.env?.VITE_API_URL || 'http://localhost:8002'
+const API = import.meta.env?.VITE_API_URL || 'http://localhost:8002'
 const WS_URL = typeof window !== 'undefined' && import.meta.env?.VITE_WS_URL || 'ws://localhost:8002/ws'
 
 const EMOTICONS = ['😊', '😂', '🤣', '😍', '🥰', '😎', '🤔', '😢', '😭', '😡', '👍', '👎', '❤️', '🔥', '🎉', '✨']
@@ -116,9 +117,13 @@ const formatDisplayTime = (date) => {
   return `${hours}:${minutes}`
 }
 
-// 请求拦截器
+// 请求拦截器：自动附加 Authorization header
 axios.interceptors.request.use(
   (config) => {
+    const token = localStorage.getItem('token')
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`
+    }
     return config
   },
   (error) => {
@@ -126,20 +131,78 @@ axios.interceptors.request.use(
   }
 )
 
-// 响应拦截器
+// 响应拦截器：401 时自动刷新 token
+let isRefreshing = false
+let failedQueue = []
+
+const processQueue = (error, token = null) => {
+  failedQueue.forEach(prom => {
+    if (error) {
+      prom.reject(error)
+    } else {
+      prom.resolve(token)
+    }
+  })
+  failedQueue = []
+}
+
 axios.interceptors.response.use(
   (response) => {
     return response
   },
-  (error) => {
-    console.error('请求错误:', error)
-    const requestUrl = error.config?.url || ''
+  async (error) => {
+    const originalRequest = error.config
+    const requestUrl = originalRequest?.url || ''
+    const isRefreshRequest = requestUrl.includes('/refresh')
     const isLoginRequest = requestUrl.includes('/login')
-    if (error.response?.status === 401 && !isLoginRequest && localStorage.getItem('user')) {
-      Toast.show('登录已过期，请重新登录')
-      localStorage.removeItem('user')
-      window.location.reload()
-    } else if (error.response?.status === 500) {
+
+    if (error.response?.status === 401 && !isLoginRequest && !isRefreshRequest && !originalRequest._retry) {
+      if (isRefreshing) {
+        return new Promise((resolve, reject) => {
+          failedQueue.push({ resolve, reject })
+        }).then(token => {
+          originalRequest.headers.Authorization = `Bearer ${token}`
+          return axios(originalRequest)
+        }).catch(err => Promise.reject(err))
+      }
+
+      originalRequest._retry = true
+      isRefreshing = true
+
+      const refreshToken = localStorage.getItem('refreshToken')
+      if (!refreshToken) {
+        isRefreshing = false
+        localStorage.removeItem('token')
+        localStorage.removeItem('refreshToken')
+        localStorage.removeItem('user')
+        window.location.reload()
+        return Promise.reject(error)
+      }
+
+      try {
+        const res = await axios.post(`${API}/refresh`,
+          new URLSearchParams({ refresh_token: refreshToken }),
+          { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }
+        )
+        const newToken = res.data.access_token
+        localStorage.setItem('token', newToken)
+        originalRequest.headers.Authorization = `Bearer ${newToken}`
+        processQueue(null, newToken)
+        return axios(originalRequest)
+      } catch (refreshError) {
+        processQueue(refreshError, null)
+        localStorage.removeItem('token')
+        localStorage.removeItem('refreshToken')
+        localStorage.removeItem('user')
+        window.location.reload()
+        return Promise.reject(refreshError)
+      } finally {
+        isRefreshing = false
+      }
+    }
+
+    console.error('请求错误:', error)
+    if (error.response?.status === 500) {
       Toast.show('服务器内部错误')
     } else if (!error.response) {
       Toast.show('网络连接失败，请检查网络')
@@ -150,6 +213,8 @@ axios.interceptors.response.use(
 
 function App() {
   const [user, setUser] = useState(null)
+  const [token, setToken] = useState(localStorage.getItem('token') || null)
+  const [refreshToken, setRefreshToken] = useState(localStorage.getItem('refreshToken') || null)
   const [convs, setConvs] = useState([])
   const [currentConv, setCurrentConv] = useState(null)
   const [messages, setMessages] = useState([])
@@ -252,6 +317,19 @@ function App() {
   const reconnectAttemptsRef = useRef(0)
   const maxReconnectAttempts = 5
 
+  // Virtuoso 滚动辅助
+  const scrollToBottom = () => {
+    setTimeout(() => {
+      if (msgListRef.current) {
+        try {
+          msgListRef.current.scrollToIndex({ index: 'LAST', behavior: 'smooth' })
+        } catch {
+          msgListRef.current.scrollToIndex({ index: 999999, behavior: 'smooth' })
+        }
+      }
+    }, 50)
+  }
+
   useEffect(() => {
     userRef.current = user
     currentConvRef.current = currentConv
@@ -318,6 +396,14 @@ function App() {
         }
         setUser(userData)
         localStorage.setItem('user', JSON.stringify(userData))
+        if (res.data.access_token) {
+          setToken(res.data.access_token)
+          localStorage.setItem('token', res.data.access_token)
+        }
+        if (res.data.refresh_token) {
+          setRefreshToken(res.data.refresh_token)
+          localStorage.setItem('refreshToken', res.data.refresh_token)
+        }
         setLoginPassword('')
         Toast.show('登录成功')
       } else {
@@ -479,16 +565,12 @@ function App() {
       // 确保语音消息的duration有值
       if (res.data[0]?.type === 'voice') {
         setTimeout(() => {
-          if (msgListRef.current) {
-            msgListRef.current.scrollTop = msgListRef.current.scrollHeight
-          }
+          // Virtuoso followOutput handles scrolling
         }, 100)
       }
       setMessages(messagesWithRecall)
       setTimeout(() => {
-        if (msgListRef.current) {
-          msgListRef.current.scrollTop = msgListRef.current.scrollHeight
-        }
+        // Virtuoso followOutput handles scrolling
       }, 100)
     } catch (e) {
       console.error('获取消息失败:', e)
@@ -509,7 +591,13 @@ function App() {
       return
     }
 
-    const ws = new WebSocket(`${WS_URL}/${user.id}`)
+    const token = localStorage.getItem('token')
+    if (!token) {
+      console.log('WebSocket连接失败：缺少token')
+      return
+    }
+
+    const ws = new WebSocket(`${WS_URL}/${user.id}?token=${token}`)
     wsRef.current = ws
     reconnectAttemptsRef.current = 0
     // 【讲解】WebSocket连接格式：ws://host/ws/{user_id}
@@ -620,9 +708,7 @@ function App() {
                   isThinking: false
                 })
                 setTimeout(() => {
-                  if (msgListRef.current) {
-                    msgListRef.current.scrollTop = msgListRef.current.scrollHeight
-                  }
+                  // Virtuoso followOutput handles scrolling
                 }, 50)
                 return newMessages
               }
@@ -638,9 +724,7 @@ function App() {
                     transcript: message.transcript || newMessages[tempIndex].transcript || ''
                   }
                   setTimeout(() => {
-                    if (msgListRef.current) {
-                      msgListRef.current.scrollTop = msgListRef.current.scrollHeight
-                    }
+                    // Virtuoso followOutput handles scrolling
                   }, 50)
                   return newMessages
                 }
@@ -655,9 +739,7 @@ function App() {
               }
               const newMessages = [...prev, newMsg]
               setTimeout(() => {
-                if (msgListRef.current) {
-                  msgListRef.current.scrollTop = msgListRef.current.scrollHeight
-                }
+                // Virtuoso followOutput handles scrolling
               }, 50)
 
               // ============ 桌面通知 ============
@@ -757,9 +839,7 @@ function App() {
       }
       
       setTimeout(() => {
-        if (msgListRef.current) {
-          msgListRef.current.scrollTop = msgListRef.current.scrollHeight
-        }
+        // Virtuoso followOutput handles scrolling
       }, 50)
       return newMessages
     })
@@ -801,9 +881,7 @@ function App() {
       setMessages(prev => {
         const newMessages = [...prev, tempMsg]
         setTimeout(() => {
-          if (msgListRef.current) {
-            msgListRef.current.scrollTop = msgListRef.current.scrollHeight
-          }
+          // Virtuoso followOutput handles scrolling
         }, 50)
         return newMessages
       })
@@ -1335,9 +1413,7 @@ function App() {
       setMessages(prev => {
         const newMessages = [...prev, tempMsg]
         setTimeout(() => {
-          if (msgListRef.current) {
-            msgListRef.current.scrollTop = msgListRef.current.scrollHeight
-          }
+          // Virtuoso followOutput handles scrolling
         }, 50)
         return newMessages
       })
@@ -2472,6 +2548,10 @@ function App() {
   // 退出登录
   const logout = () => {
     localStorage.removeItem('user')
+    localStorage.removeItem('token')
+    localStorage.removeItem('refreshToken')
+    setToken(null)
+    setRefreshToken(null)
     setUser(null)
     setConvs([])
     setCurrentConv(null)
@@ -2931,8 +3011,8 @@ function App() {
                 />
               </div>
               
-              <div ref={msgListRef} className="msg-list">
-                {searchedMessages.length > 0 ? (
+            {searchedMessages.length > 0 ? (
+              <div className="msg-list">
                   searchedMessages.map((msg, idx) => (
                     <div
                       key={idx}
@@ -2988,8 +3068,18 @@ function App() {
                       )}
                     </div>
                   ))
-                ) : messages.length > 0 ? (
-                  messages.map((msg, idx) => {
+              </div>
+            ) : messages.length > 0 ? (
+              <Virtuoso
+                key={currentConv?.id}
+                ref={msgListRef}
+                style={{ height: '100%' }}
+                className="msg-list"
+                data={messages}
+                initialTopMostItemIndex={messages.length - 1}
+                followOutput="smooth"
+                itemContent={(idx) => {
+                    const msg = messages[idx]
                     const isSelf = parseInt(msg.sender_id) === parseInt(user.id)
                     // 获取头像：使用消息携带的头像，或根据用户名生成
                     let avatarSrc = msg.sender_avatar
@@ -3093,14 +3183,15 @@ function App() {
                         </div>
                       </div>
                     )
-                  })
-                ) : (
-                  <div className="empty-chat">
-                    <p>开始聊天吧</p>
-                  </div>
-                )}
+                  }
+              }
+            />
+            ) : (
+              <div className="empty-chat">
+                <p>开始聊天吧</p>
               </div>
-              <div className="msg-input-area">
+            )}
+            <div className="msg-input-area">
                 <Button size="small" onClick={() => setShowEmoticons(!showEmoticons)}>😊</Button>
                 <label className="image-upload-btn">
                   📷

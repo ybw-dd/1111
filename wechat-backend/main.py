@@ -1,6 +1,7 @@
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Path, HTTPException, Form, Request
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Path, HTTPException, Form, Request, Depends, Query, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, validator
 from typing import Dict, List, Optional
 from pathlib import Path as FilePath
@@ -9,12 +10,13 @@ import hashlib
 import logging
 import time
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 import re
 import json
 import asyncio
 import aiohttp
 import sys
+import jwt
 
 LOCAL_VENDOR = FilePath(__file__).resolve().parent / "vendor"
 if LOCAL_VENDOR.exists() and str(LOCAL_VENDOR) not in sys.path:
@@ -34,6 +36,36 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 app = FastAPI(title="微聊API", version="1.0.0")
+
+# ---------------- JWT 认证配置 ----------------
+SECRET_KEY = os.getenv("JWT_SECRET_KEY", "wechat-secret-key-change-in-production")
+ALGORITHM = "HS256"
+ACCESS_TOKEN_EXPIRE_MINUTES = 15
+REFRESH_TOKEN_EXPIRE_DAYS = 7
+
+security_scheme = HTTPBearer()
+
+def create_access_token(user_id: int, username: str) -> str:
+    expire = datetime.utcnow() + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    payload = {"user_id": user_id, "username": username, "exp": expire, "type": "access"}
+    return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
+
+def create_refresh_token(user_id: int, username: str) -> str:
+    expire = datetime.utcnow() + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
+    payload = {"user_id": user_id, "username": username, "exp": expire, "type": "refresh"}
+    return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
+
+def verify_token(token: str) -> dict:
+    return jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+
+def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security_scheme)):
+    try:
+        payload = verify_token(credentials.credentials)
+        return {"user_id": payload["user_id"], "username": payload["username"]}
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Token已过期")
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Token无效")
 
 # ---------------- API限流配置 ----------------
 RATE_LIMIT = {}
@@ -630,12 +662,33 @@ async def login(username: str = Form(...), password: str = Form(...)):
         for other_user_id in other_users:
             create_conversation_between(user_id, other_user_id)
         
-        return {"id": user_id, "username": username, "nickname": nickname, "avatar": avatar}
+        access_token = create_access_token(user_id, username)
+        refresh_token = create_refresh_token(user_id, username)
+        
+        return {"id": user_id, "username": username, "nickname": nickname, "avatar": avatar, "access_token": access_token, "refresh_token": refresh_token}
     except HTTPException:
         raise
     except Exception as e:
         logger.error(f"登录异常: {str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail="登录失败，请稍后再试")
+
+@app.post("/refresh")
+async def refresh_access_token(refresh_token: str = Form(...)):
+    try:
+        payload = verify_token(refresh_token)
+        if payload.get("type") != "refresh":
+            raise HTTPException(status_code=401, detail="无效的refresh_token")
+        new_access_token = create_access_token(payload["user_id"], payload["username"])
+        return {"access_token": new_access_token}
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="refresh_token已过期，请重新登录")
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="refresh_token无效")
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"刷新token异常: {str(e)}", exc_info=True)
+        raise HTTPException(status_code=500, detail="刷新token失败")
 
 @app.post("/register")
 async def register(username: str = Form(...), password: str = Form(...), avatar: str = Form(None)):
@@ -1530,7 +1583,13 @@ async def voice_to_text(request: VoiceToTextRequest):
 
 # ---------------- WebSocket消息转发 ----------------
 @app.websocket("/ws/{user_id}")
-async def websocket_endpoint(websocket: WebSocket, user_id: int):
+async def websocket_endpoint(websocket: WebSocket, user_id: int, token: str = Query(...)):
+    try:
+        payload = verify_token(token)
+    except Exception:
+        await websocket.close(code=4001)
+        return
+    
     await websocket.accept()
     
     # 如果该用户还没有连接列表，创建一个
